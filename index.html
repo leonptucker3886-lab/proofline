@@ -102,6 +102,19 @@ label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bot
 .stack img{width:100%;border-radius:12px;border:1px solid var(--line);display:block}
 .note-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:22px 0;line-height:1.6}
 .review-cta{text-align:center;margin:26px 0 10px}
+/* mobile pass: app links reachable on phones, 44px targets, 16px inputs */
+.brand{min-height:44px}
+nav.links a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px}
+@media(max-width:640px){nav.links a.hh[href="/login"],nav.links a.hh[href="/reports"],nav.links a.hh[href="/settings"]{display:inline-flex}}
+@media(max-width:374px){nav.links{gap:10px}nav.links a{font-size:13.5px}}
+.btn.small{min-height:44px}
+a[href*="login?install=1"]{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
+input,textarea,select{font-size:16px}
+input{min-height:44px}
+.shot .busy,.cmp .tag{font-size:12.5px}
+#app>section{padding-left:18px;padding-right:18px}
+.pub a:not(.btn):not(.brand){padding:14px 0}
+footer a,p.faint a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px}
 @media print{header,footer,.review-cta,.pub .head img.mark{display:none}body{background:#fff;color:#000}.pub h1{color:#000}.note-card{border-color:#ccc;background:#fff}.stack img{border-color:#ccc}}
 /* auth */
 .auth{max-width:400px;margin:48px auto;padding:0 18px}
@@ -143,14 +156,19 @@ async function boot() {
   const p = location.pathname;
   const m = p.match(/^\/r\/([a-f0-9]+)/);
   if (m) return pubView(m[1]);
+  // Never leave the page blank while the session check is in flight (cold starts can take seconds).
+  if (p !== '/' && !app.innerHTML.trim()) app.innerHTML = '<main class="wrap" style="padding:64px 0;text-align:center"><p class="faint">Opening Proofline…</p></main>';
   try { const st = await api('pl-state'); S.user = st.user; S.reports = st.reports; S.counts = st.counts || {}; }
   catch (e) { S.user = null; }
   if (!S.user) {
     if (location.pathname === '/') return landingView();
-    if (location.pathname !== '/login' && location.pathname !== '/signup') location.href = '/login';
+    // /app, /dashboard, /reports and any other app path: show sign-in right here, in one hop
+    // (was a full reload to /login, which looked like a blank page on a slow start).
+    if (location.pathname !== '/login' && location.pathname !== '/signup') history.replaceState(null, '', '/login');
     renderAuth(location.pathname === '/signup' ? 'signup' : 'login');
     return;
   }
+  if (p === '/app' || p === '/login' || p === '/signup') history.replaceState(null, '', '/dashboard');
   if (p === '/settings') return settingsView();
   if (p.startsWith('/edit/')) return editorView(p.split('/')[2]);
   dashboardView();
@@ -282,7 +300,7 @@ async function editorView(id) {
     <div class="field"><label>Date</label><input id="f-date" type="date" value="${esc(r.jobdate)}"></div>
   </div>
   <div class="field"><label>Work completed (shows on the share page)</label>
-  <div class="uprow" style="margin-bottom:8px"><select id="f-preset" style="background:#0f0d0a;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 12px;font-size:14px"><option value="">+ quick note…</option><option value="Swept the flue, level-2 camera inspection, replaced the crown cap.">Chimney sweep</option><option value="Full system inspection, cleared the line, tested flow and verified drainage.">Drain clear</option><option value="Replaced the failed part, tested the full cycle, cleaned the work area.">Repair visit</option><option value="Seasonal maintenance completed — filters replaced, system tested, everything within spec.">Seasonal maintenance</option><option value="Lawn mowed and edged, clippings hauled, beds blown clean.">Lawn care</option></select></div>
+  <div class="uprow" style="margin-bottom:8px"><select id="f-preset" style="background:#0f0d0a;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 12px;font-size:16px;min-height:44px"><option value="">+ quick note…</option><option value="Swept the flue, level-2 camera inspection, replaced the crown cap.">Chimney sweep</option><option value="Full system inspection, cleared the line, tested flow and verified drainage.">Drain clear</option><option value="Replaced the failed part, tested the full cycle, cleaned the work area.">Repair visit</option><option value="Seasonal maintenance completed — filters replaced, system tested, everything within spec.">Seasonal maintenance</option><option value="Lawn mowed and edged, clippings hauled, beds blown clean.">Lawn care</option></select></div>
   <textarea id="f-note" maxlength="4000" placeholder="Swept the flue, level-2 camera inspection, replaced crown cap…">${esc(r.note)}</textarea></div>
   <button id="save">Save details</button> <span class="faint" id="saved"></span>
   <div style="height:26px"></div>
