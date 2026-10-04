@@ -24,6 +24,19 @@ async function getUser(id) {
 function hashPassword(password, salt, dklen) {
   return crypto.scryptSync(password, salt, dklen).toString("hex");
 }
+async function sendEmail(to, subject, html) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) return false;
+  try {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: process.env.RESEND_FROM || "Proofline <reviews@leonlink.net>", to: [to], subject, html }),
+    });
+    return r.ok;
+  } catch (e) { return false; }
+}
+
 async function readAuth(req) {
   const cookies = (req.headers.cookie || "").split(/;\s*/);
   const c = cookies.find(x => x.startsWith("pl="));
@@ -118,6 +131,39 @@ module.exports = async (req, res) => {
         const phash = hashPassword(password, salt, 64);
         await sql("INSERT INTO pl_users (id, email, phash, salt, biz, secret, created) VALUES ($1,$2,$3,$4,$5,$6,$7)", [id, email, phash, salt, biz, secret, Date.now()]);
         return json(res, 200, { ok: true }, { "Set-Cookie": setCookie({ id, secret }) });
+      }
+
+      case "pl-request-reset": {
+        const email = String(body.email || "").trim().toLowerCase();
+        if (!email) return err(res, 400, "Enter your email.");
+        const rows = await sql("SELECT id, email, secret FROM pl_users WHERE email=$1 LIMIT 1", [email]);
+        if (rows.length) {
+          const u = rows[0];
+          const exp = Date.now() + 2 * 3600 * 1000;
+          const sig = crypto.createHmac("sha256", u.secret).update("reset." + u.id + "." + exp).digest("hex");
+          const origin = "https://" + (req.headers.host || "proofline.leonlink.net");
+          const link = origin + "/login?reset=" + u.id + "." + exp + "." + sig;
+          const sent = await sendEmail(email, "Reset your Proofline password", "<p>Tap the link to choose a new password:</p><p><a href='" + link + "'>" + link + "</a></p><p>The link works for 2 hours.</p>");
+          if (!sent) return err(res, 500, "Email is not connected yet. Write to info@leonlink.net and we will sort it.");
+        }
+        return json(res, 200, { ok: true });
+      }
+
+      case "pl-reset-password": {
+        const raw = String(body.token || "");
+        const password = String(body.password || "");
+        if (password.length < 8) return err(res, 400, "Password must be at least 8 characters.");
+        const parts = raw.split(".");
+        const uid = parts[0], exp = Number(parts[1]), sig = parts[2];
+        if (!uid || !exp || !sig) return err(res, 400, "That reset link is not valid. Request a new one.");
+        if (exp < Date.now()) return err(res, 400, "That reset link expired. Request a new one.");
+        const rows = await sql("SELECT id, secret FROM pl_users WHERE id=$1 LIMIT 1", [uid]);
+        if (!rows.length) return err(res, 400, "That reset link is not valid. Request a new one.");
+        const expect = crypto.createHmac("sha256", rows[0].secret).update("reset." + uid + "." + exp).digest("hex");
+        if (expect !== sig) return err(res, 400, "That reset link is not valid. Request a new one.");
+        const salt = crypto.randomBytes(16).toString("hex");
+        await sql("UPDATE pl_users SET phash=$1, salt=$2 WHERE id=$3", [hashPassword(password, salt, 64), salt, uid]);
+        return json(res, 200, { ok: true });
       }
 
       case "pl-report-info": {

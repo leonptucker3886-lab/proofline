@@ -162,6 +162,9 @@ async function boot() {
   catch (e) { S.user = null; }
   if (!S.user) {
     if (location.pathname === '/') return landingView();
+    const sp = new URLSearchParams(location.search);
+    if (sp.get('forgot')) { renderAuth('forgot'); return; }
+    if (sp.get('reset')) { renderAuth('reset'); return; }
     // /app, /dashboard, /reports and any other app path: show sign-in right here, in one hop
     // (was a full reload to /login, which looked like a blank page on a slow start).
     if (location.pathname !== '/login' && location.pathname !== '/signup') history.replaceState(null, '', '/login');
@@ -235,23 +238,38 @@ function landingView() {
 /* ---------- auth ---------- */
 function renderAuth(mode) {
   const signup = mode === 'signup';
+  const forgot = mode === 'forgot';
+  const reset = mode === 'reset';
+  const rtoken = reset ? (new URLSearchParams(location.search).get('reset') || '') : '';
   app.innerHTML = header(`<a class="hh" href="https://www.leonlink.net">Leon&nbsp;Link</a><a class="hh" href="https://review.leonlink.net">Reviewline</a><a class="hh" href="https://app.leonlink.net">Ledgerline</a>`) + `
-  <div class="auth"><h2>${signup ? 'Create your Proofline account' : 'Log in to Proofline'}</h2>
+  <div class="auth"><h2>${reset ? 'Choose a new password' : forgot ? 'Reset your password' : signup ? 'Create your Proofline account' : 'Log in to Proofline'}</h2>
   ${signup ? `<div class="field"><label>Business name</label><input id="biz" maxlength="120" placeholder="Chimney king"></div>` : ''}
-  <div class="field"><label>Email</label><input id="email" type="email" placeholder="you@business.com"></div>
-  <div class="field"><label>Password</label><input id="pw" type="password" placeholder="${signup ? 'At least 8 characters' : '••••••••'}"></div>
+  ${reset ? '' : '<div class="field"><label>Email</label><input id="email" type="email" placeholder="you@business.com"></div>'}
+  ${forgot ? '' : `<div class="field"><label>${reset ? 'New password' : 'Password'}</label><input id="pw" type="password" placeholder="${signup || reset ? 'At least 8 characters' : '••••••••'}"></div>`}
   <div class="err" id="err"></div>
-  <button id="go" style="width:100%">${signup ? 'Create workspace' : 'Log in'}</button>
-  <p class="faint" style="text-align:center;margin-top:14px">${signup ? 'Already have one? <a href="/login">Log in</a>' : 'New here? <a href="/signup">Create an account</a>'}</p></div>`;
+  <button id="go" style="width:100%">${reset ? 'Set new password' : forgot ? 'Send reset link' : signup ? 'Create workspace' : 'Log in'}</button>
+  <p class="faint" style="text-align:center;margin-top:14px">${reset || forgot ? '<a href="/login">Back to log in</a>' : signup ? 'Already have one? <a href="/login">Log in</a>' : 'New here? <a href="/signup">Create an account</a> · <a href="/login?forgot=1">Forgot password?</a>'}</p></div>`;
   $('#go').onclick = async () => {
     $('#err').textContent = '';
     try {
+      if (reset) {
+        await api('pl-reset-password', { token: rtoken, password: $('#pw').value });
+        $('#err').textContent = 'Password set. Taking you to log in…';
+        setTimeout(function(){ location.href = '/login'; }, 900);
+        return;
+      }
+      if (forgot) {
+        await api('pl-request-reset', { email: $('#email').value });
+        $('#err').textContent = 'If that email has an account, a reset link is on its way. Check spam too.';
+        return;
+      }
       const body = { email: $('#email').value, password: $('#pw').value, biz: signup ? $('#biz').value : undefined };
       await api(signup ? 'pl-signup' : 'pl-login', body);
       location.href = '/dashboard';
     } catch (e) { $('#err').textContent = e.message; }
   };
-  $('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
+  const pwl = $('#pw'); if (pwl) pwl.addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
+  const eml = $('#email'); if (eml) eml.addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
 }
 
 /* ---------- dashboard ---------- */
